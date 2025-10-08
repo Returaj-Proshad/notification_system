@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:developer' as developer;
 import 'package:flutter/material.dart';
 import 'package:notification/notification_service.dart';
+import 'package:notification/show_tapped_details.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -41,6 +42,12 @@ class _HomePageState extends State<HomePage> {
 
   void _listen() {
     NotificationService.onNotifications.stream.listen((event) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => ShowTappedDetails(payload: event ?? "N/A"),
+        ),
+      );
       developer.log("Notification payload: $event");
     });
   }
