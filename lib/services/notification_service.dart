@@ -10,6 +10,9 @@ class NotificationService {
   static final onNotifications = BehaviorSubject<String?>();
   static bool _isInitialized = false;
 
+  // Store notification IDs for management
+  static final List<int> _scheduledNotificationIds = [];
+
   static Future<NotificationAppLaunchDetails?> initialize() async {
     if (_isInitialized) return null;
 
@@ -19,7 +22,6 @@ class NotificationService {
 
     // Initialize timezone database
     tz.initializeTimeZones();
-
     tz.setLocalLocation(tz.getLocation('Asia/Dhaka'));
     developer.log("Scheduled at ${DateTime.now().timeZoneName}");
 
@@ -32,25 +34,25 @@ class NotificationService {
 
     const settings = InitializationSettings(android: android, iOS: ios);
 
-    final bool? initialized = await _notifications.initialize(
+    await _notifications.initialize(
       settings,
       onDidReceiveNotificationResponse: (details) {
         final payload = details.payload;
+        developer.log("Notification tapped with payload: $payload");
         onNotifications.add(payload);
       },
     );
 
-    if (initialized ?? false) {
-      _isInitialized = true;
-      await requestPermissions();
-      await _createNotificationChannel();
-    }
+    _isInitialized = true;
+    await requestPermissions();
+    await _createNotificationChannel();
+
     return launchDetails;
   }
 
   static Future<void> _createNotificationChannel() async {
     const AndroidNotificationChannel channel = AndroidNotificationChannel(
-      'scheduled_channel', // Same as channel id below
+      'scheduled_channel',
       'Scheduled Notifications',
       description: 'Channel for scheduled notifications',
       importance: Importance.high,
@@ -77,7 +79,6 @@ class NotificationService {
         >()
         ?.requestNotificationsPermission();
 
-    // Request exact alarms permission for Android 12+
     await _notifications
         .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin
@@ -129,6 +130,11 @@ class NotificationService {
       tz.local,
     ).add(Duration(seconds: secondsFromNow));
 
+    // Store the notification ID
+    if (!_scheduledNotificationIds.contains(id)) {
+      _scheduledNotificationIds.add(id);
+    }
+
     await _notifications.zonedSchedule(
       id,
       title,
@@ -140,9 +146,11 @@ class NotificationService {
       uiLocalNotificationDateInterpretation:
           UILocalNotificationDateInterpretation.absoluteTime,
     );
+
+    developer.log("Scheduled notification with ID: $id");
+    developer.log("Current scheduled IDs: $_scheduledNotificationIds");
   }
 
-  // Alternative method using DateTime
   static Future<void> showScheduledNotificationWithDateTime({
     int id = 0,
     String? title,
@@ -151,6 +159,11 @@ class NotificationService {
     required DateTime scheduleDate,
   }) async {
     final tzScheduleDate = tz.TZDateTime.from(scheduleDate, tz.local);
+
+    // Store the notification ID
+    if (!_scheduledNotificationIds.contains(id)) {
+      _scheduledNotificationIds.add(id);
+    }
 
     await _notifications.zonedSchedule(
       id,
@@ -163,5 +176,34 @@ class NotificationService {
       uiLocalNotificationDateInterpretation:
           UILocalNotificationDateInterpretation.absoluteTime,
     );
+
+    developer.log("Scheduled notification with ID: $id");
+    developer.log("Current scheduled IDs: $_scheduledNotificationIds");
+  }
+
+  // NEW: Cancel a specific notification by ID
+  static Future<void> cancelNotification(int id) async {
+    await _notifications.cancel(id);
+    _scheduledNotificationIds.remove(id);
+    developer.log("Cancelled notification with ID: $id");
+    developer.log("Remaining scheduled IDs: $_scheduledNotificationIds");
+  }
+
+  // NEW: Cancel all pending notifications
+  static Future<void> cancelAllNotifications() async {
+    await _notifications.cancelAll();
+    _scheduledNotificationIds.clear();
+    developer.log("Cancelled all notifications");
+  }
+
+  // NEW: Get list of pending notification requests
+  static Future<List<PendingNotificationRequest>>
+  getPendingNotifications() async {
+    return await _notifications.pendingNotificationRequests();
+  }
+
+  // NEW: Get scheduled notification IDs
+  static List<int> getScheduledNotificationIds() {
+    return List.from(_scheduledNotificationIds);
   }
 }
