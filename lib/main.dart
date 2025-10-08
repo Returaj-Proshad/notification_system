@@ -1,17 +1,22 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 import 'package:flutter/material.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:notification/notification_service.dart';
 import 'package:notification/show_tapped_details.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await NotificationService.initialize();
-  runApp(const MyApp());
+  // Initialize notifications and check if app was launched by notification
+  final NotificationAppLaunchDetails? launchDetails =
+      await NotificationService.initialize();
+  runApp(MyApp(launchDetails: launchDetails));
 }
 
 class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+  final NotificationAppLaunchDetails? launchDetails;
+
+  const MyApp({super.key, this.launchDetails});
 
   @override
   Widget build(BuildContext context) {
@@ -20,13 +25,15 @@ class MyApp extends StatelessWidget {
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
       ),
-      home: const HomePage(),
+      home: HomePage(launchDetails: launchDetails),
     );
   }
 }
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  final NotificationAppLaunchDetails? launchDetails;
+
+  const HomePage({super.key, this.launchDetails});
 
   @override
   State<StatefulWidget> createState() => _HomePageState();
@@ -37,18 +44,40 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     _listen();
+    _handleInitialNotification();
     super.initState();
+  }
+
+  void _handleInitialNotification() {
+    // Check if app was launched by notification tap
+    if (widget.launchDetails?.didNotificationLaunchApp ?? false) {
+      final String? payload =
+          widget.launchDetails?.notificationResponse?.payload;
+      if (payload != null) {
+        // Add delay to ensure context is available
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => ShowTappedDetails(payload: payload),
+            ),
+          );
+        });
+      }
+    }
   }
 
   void _listen() {
     NotificationService.onNotifications.stream.listen((event) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => ShowTappedDetails(payload: event ?? "N/A"),
-        ),
-      );
-      developer.log("Notification payload: $event");
+      if (event != null) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => ShowTappedDetails(payload: event),
+          ),
+        );
+        developer.log("Notification payload: $event");
+      }
     });
   }
 

@@ -10,8 +10,12 @@ class NotificationService {
   static final onNotifications = BehaviorSubject<String?>();
   static bool _isInitialized = false;
 
-  static Future<void> initialize() async {
-    if (_isInitialized) return;
+  static Future<NotificationAppLaunchDetails?> initialize() async {
+    if (_isInitialized) return null;
+
+    // Get launch details first - this is crucial for cold start
+    final NotificationAppLaunchDetails? launchDetails =
+        await _notifications.getNotificationAppLaunchDetails();
 
     // Initialize timezone database
     tz.initializeTimeZones();
@@ -41,6 +45,7 @@ class NotificationService {
       await requestPermissions();
       await _createNotificationChannel();
     }
+    return launchDetails;
   }
 
   static Future<void> _createNotificationChannel() async {
