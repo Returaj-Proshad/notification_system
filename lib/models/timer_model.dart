@@ -1,3 +1,4 @@
+// models/timer_model.dart
 import 'dart:async';
 
 class TimerModel {
@@ -44,5 +45,21 @@ class TimerModel {
   @override
   String toString() {
     return 'TimerModel(id: $id, remaining: $remainingSeconds/$totalSeconds)';
+  }
+
+  // Add equality check for proper state management
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is TimerModel &&
+        other.id == id &&
+        other.remainingSeconds == remainingSeconds &&
+        other.totalSeconds == totalSeconds &&
+        other.title == title;
+  }
+
+  @override
+  int get hashCode {
+    return Object.hash(id, remainingSeconds, totalSeconds, title);
   }
 }

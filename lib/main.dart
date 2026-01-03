@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:notification/view/home_page.dart';
 import 'package:notification/services/notification_service.dart';
 
@@ -10,7 +11,7 @@ void main() async {
   final NotificationAppLaunchDetails? launchDetails =
       await NotificationService.initialize();
 
-  runApp(MyApp(launchDetails: launchDetails));
+  runApp(ProviderScope(child: MyApp(launchDetails: launchDetails)));
 }
 
 class MyApp extends StatelessWidget {

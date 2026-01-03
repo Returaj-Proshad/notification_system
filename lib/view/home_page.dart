@@ -1,27 +1,26 @@
+// view/home_page.dart
 import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:notification/services/notification_service.dart';
+import 'package:notification/state/notification_state_notifier.dart';
 import 'package:notification/view/show_tapped_details.dart';
 import 'package:notification/models/timer_model.dart';
 import 'package:notification/widgets/timer_card.dart';
 
-class HomePage extends StatefulWidget {
+class HomePage extends ConsumerStatefulWidget {
   final NotificationAppLaunchDetails? launchDetails;
 
   const HomePage({super.key, this.launchDetails});
 
   @override
-  State<StatefulWidget> createState() => _HomePageState();
+  ConsumerState<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
-  int _nextNotificationId = 100;
-  List<int> _scheduledIds = [];
-  final List<TimerModel> _activeTimers = [];
-
+class _HomePageState extends ConsumerState<HomePage> {
   @override
   void initState() {
     _listen();
@@ -32,9 +31,11 @@ class _HomePageState extends State<HomePage> {
 
   void _loadScheduledNotifications() async {
     final pending = await NotificationService.getPendingNotifications();
-    setState(() {
-      _scheduledIds = pending.map((n) => n.id).toList();
-    });
+    final notifier = ref.read(notificationStateProvider.notifier);
+
+    for (final notification in pending) {
+      notifier.addScheduledId(notification.id);
+    }
   }
 
   void _handleInitialNotification() {
@@ -68,26 +69,20 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
-  int _getNextNotificationId() {
-    return _nextNotificationId++;
-  }
-
   void _startTimerForNotification(int id, int duration, String title) {
+    final notifier = ref.read(notificationStateProvider.notifier);
     final timerModel = TimerModel(id: id, totalSeconds: duration, title: title);
 
-    setState(() {
-      _activeTimers.add(timerModel);
-    });
+    notifier.addActiveTimer(timerModel);
 
     timerModel.startTimer(
       onTick: (remainingSeconds) {
-        setState(() {});
+        // Trigger UI update by reading the state
+        ref.read(notificationStateProvider);
       },
       onComplete: () {
-        setState(() {
-          _activeTimers.removeWhere((timer) => timer.id == id);
-          _scheduledIds.remove(id);
-        });
+        notifier.removeActiveTimer(id);
+        notifier.removeScheduledId(id);
         developer.log("Timer completed for notification #$id");
       },
     );
@@ -96,17 +91,14 @@ class _HomePageState extends State<HomePage> {
   Future<void> _cancelSelectedNotification(int id) async {
     await NotificationService.cancelNotification(id);
 
-    // Cancel the timer
-    final timer = _activeTimers.firstWhere(
-      (timer) => timer.id == id,
-      orElse: () => TimerModel(id: -1, totalSeconds: 0, title: ''),
-    );
-    timer.cancelTimer();
+    final notifier = ref.read(notificationStateProvider.notifier);
 
-    setState(() {
-      _scheduledIds.remove(id);
-      _activeTimers.removeWhere((timer) => timer.id == id);
-    });
+    // Cancel the timer
+    final timer = notifier.getTimerForId(id);
+    timer?.cancelTimer();
+
+    notifier.removeScheduledId(id);
+    notifier.removeActiveTimer(id);
 
     ScaffoldMessenger.of(
       context,
@@ -116,31 +108,26 @@ class _HomePageState extends State<HomePage> {
   Future<void> _cancelAllNotifications() async {
     await NotificationService.cancelAllNotifications();
 
+    final notifier = ref.read(notificationStateProvider.notifier);
+    final state = ref.read(notificationStateProvider);
+
     // Cancel all timers
-    for (final timer in _activeTimers) {
+    for (final timer in state.activeTimers) {
       timer.cancelTimer();
     }
 
-    setState(() {
-      _scheduledIds.clear();
-      _activeTimers.clear();
-    });
+    notifier.cancelAll();
 
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('All notifications cancelled')),
     );
   }
 
-  TimerModel? _getTimerForId(int id) {
-    try {
-      return _activeTimers.firstWhere((timer) => timer.id == id);
-    } catch (e) {
-      return null;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
+    final notificationState = ref.watch(notificationStateProvider);
+    final notifier = ref.read(notificationStateProvider.notifier);
+
     return Scaffold(
       appBar: AppBar(
         title: Text('Notification Demo'),
@@ -155,13 +142,13 @@ class _HomePageState extends State<HomePage> {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               // Active Timers Section
-              if (_activeTimers.isNotEmpty) ...[
+              if (notificationState.activeTimers.isNotEmpty) ...[
                 Text(
                   "Active Timers:",
                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
                 ),
                 SizedBox(height: 10),
-                ..._activeTimers
+                ...notificationState.activeTimers
                     .map((timer) => TimerCard(timer: timer))
                     .toList(),
                 SizedBox(height: 30),
@@ -185,7 +172,7 @@ class _HomePageState extends State<HomePage> {
               // Schedule 12 seconds
               ElevatedButton(
                 onPressed: () {
-                  final id = _getNextNotificationId();
+                  final id = notifier.getNextNotificationId();
                   final duration = 12;
 
                   NotificationService.showScheduledNotification(
@@ -196,10 +183,7 @@ class _HomePageState extends State<HomePage> {
                     secondsFromNow: duration,
                   );
 
-                  setState(() {
-                    _scheduledIds.add(id);
-                  });
-
+                  notifier.addScheduledId(id);
                   _startTimerForNotification(id, duration, "12s Notification");
                   developer.log(
                     "Scheduled notification #$id for $duration seconds",
@@ -212,7 +196,7 @@ class _HomePageState extends State<HomePage> {
               // Schedule 15 seconds
               ElevatedButton(
                 onPressed: () {
-                  final id = _getNextNotificationId();
+                  final id = notifier.getNextNotificationId();
                   final duration = 15;
                   final scheduleDate = DateTime.now().add(
                     Duration(seconds: duration),
@@ -226,10 +210,7 @@ class _HomePageState extends State<HomePage> {
                     scheduleDate: scheduleDate,
                   );
 
-                  setState(() {
-                    _scheduledIds.add(id);
-                  });
-
+                  notifier.addScheduledId(id);
                   _startTimerForNotification(id, duration, "15s Notification");
                   developer.log(
                     "Scheduled notification #$id for $duration seconds",
@@ -245,7 +226,7 @@ class _HomePageState extends State<HomePage> {
               // Schedule 30 seconds (Additional example)
               ElevatedButton(
                 onPressed: () {
-                  final id = _getNextNotificationId();
+                  final id = notifier.getNextNotificationId();
                   final duration = 30;
                   final scheduleDate = DateTime.now().add(
                     Duration(seconds: duration),
@@ -259,10 +240,7 @@ class _HomePageState extends State<HomePage> {
                     scheduleDate: scheduleDate,
                   );
 
-                  setState(() {
-                    _scheduledIds.add(id);
-                  });
-
+                  notifier.addScheduledId(id);
                   _startTimerForNotification(id, duration, "30s Notification");
                   developer.log(
                     "Scheduled notification #$id for $duration seconds",
@@ -278,26 +256,28 @@ class _HomePageState extends State<HomePage> {
               // Cancel All Notifications
               ElevatedButton(
                 onPressed:
-                    _scheduledIds.isEmpty ? null : _cancelAllNotifications,
+                    notificationState.scheduledIds.isEmpty
+                        ? null
+                        : _cancelAllNotifications,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.red,
                   foregroundColor: Colors.white,
                 ),
                 child: Text(
-                  "Cancel All Notifications (${_scheduledIds.length})",
+                  "Cancel All Notifications (${notificationState.scheduledIds.length})",
                 ),
               ),
 
               SizedBox(height: 20),
 
               // Scheduled Notifications List
-              if (_scheduledIds.isNotEmpty) ...[
+              if (notificationState.scheduledIds.isNotEmpty) ...[
                 Text(
                   "Scheduled Notifications:",
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                 ),
                 SizedBox(height: 10),
-                ..._scheduledIds
+                ...notificationState.scheduledIds
                     .map((id) => _buildNotificationCard(id))
                     .toList(),
               ] else ...[
@@ -314,7 +294,8 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _buildNotificationCard(int id) {
-    final timer = _getTimerForId(id);
+    final notifier = ref.read(notificationStateProvider.notifier);
+    final timer = notifier.getTimerForId(id);
 
     return Card(
       margin: EdgeInsets.symmetric(vertical: 5),
@@ -358,7 +339,8 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     // Cancel all timers when widget is disposed
-    for (final timer in _activeTimers) {
+    final state = ref.read(notificationStateProvider);
+    for (final timer in state.activeTimers) {
       timer.cancelTimer();
     }
     super.dispose();
